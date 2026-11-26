@@ -21,6 +21,8 @@ final class FishNode: SKNode {
     private let tail = SKNode()
     private let pectoralLeft: SKShapeNode
     private let pectoralRight: SKShapeNode
+    private let shadowPivot = SKNode()
+    private let shadow: SKShapeNode
     private var wigglePhase: CGFloat = 0
 
     // Motion state
@@ -37,15 +39,16 @@ final class FishNode: SKNode {
 
         pectoralLeft = FishNode.fin(width: w * 0.9, height: w * 0.45, color: palette.fin)
         pectoralRight = FishNode.fin(width: w * 0.9, height: w * 0.45, color: palette.fin)
+        shadow = SKShapeNode(ellipseOf: CGSize(width: length * 0.8, height: w))
         super.init()
 
-        // Shadow on the "pond floor" for depth.
-        let shadow = SKShapeNode(ellipseOf: CGSize(width: length * 0.8, height: w))
-        shadow.fillColor = SKColor(white: 0, alpha: 0.25)
+        // Shadow on the "pond floor" for depth. Placed by `updateShadow` from the sun's position.
+        shadow.fillColor = .black
         shadow.strokeColor = .clear
-        shadow.position = CGPoint(x: length * 0.06, y: -length * 0.10)
-        shadow.zPosition = -2
-        addChild(shadow)
+        shadow.alpha = 0
+        shadowPivot.zPosition = -2
+        shadowPivot.addChild(shadow)
+        addChild(shadowPivot)
 
         // Pectoral fins
         pectoralLeft.position = CGPoint(x: length * 0.12, y: w * 0.38)
@@ -133,6 +136,24 @@ final class FishNode: SKNode {
         n.fillColor = color
         n.strokeColor = .clear
         return n
+    }
+
+    /// Cast the shadow away from the light (sun or moon). `azimuth` is the screen direction towards it (radians,
+    /// world space) and `elevation` its height above the horizon. A low light throws a long, stretched, faint shadow;
+    /// below the horizon there is none. `strength` scales the darkness. Call after setting `zRotation`.
+    func updateShadow(lightAzimuth azimuth: CGFloat, elevation: CGFloat, strength: CGFloat) {
+        let depth = length * 0.14                          // how far the fish swims above the pond floor
+        let e = max(elevation, 0.05)
+        let reach = min(depth / tan(e), length * 0.9)
+        // Shadow direction relative to the fish, since this node turns with the heading.
+        let rel = azimuth + .pi - zRotation
+        shadowPivot.position = CGPoint(x: cos(rel) * reach, y: sin(rel) * reach)
+        shadowPivot.zRotation = rel
+        shadowPivot.xScale = min(1 + 0.2 / tan(e), 1.8)   // stretch along the light
+        shadow.zRotation = -rel                           // keep the ellipse lined up with the body
+        // Fade in as the light rises and out as it sets, slightly lighter when it is low.
+        let rise = min(1, max(0, elevation / 0.15))
+        shadow.alpha = 0.28 * strength * rise * rise * (3 - 2 * rise) * (0.75 + 0.25 * sin(e))
     }
 
     /// Animate tail and fins. Faster swimming = faster, bigger wiggle.

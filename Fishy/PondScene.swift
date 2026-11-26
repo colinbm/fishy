@@ -15,6 +15,15 @@ final class PondScene: SKScene {
     private var exitEdge = -1           // edge the last fish left by; the next one enters elsewhere
     private var lastPalette = -1
 
+    // Lighting follows the local time of day. For testing, `-dayMinutes 2` runs a whole day in two minutes,
+    // starting from `-startHour 18` (or the current time).
+    private var sky = Sky(hour: 12, date: Date())
+    private var skyRefreshed: TimeInterval = -1
+    private var virtualHour: Double?
+    private var virtualDayLength: Double = 0
+    private let nightTint = SKSpriteNode(color: SKColor(red: 0.01, green: 0.03, blue: 0.12, alpha: 1), size: .zero)
+    private let sunGlow = SKSpriteNode(texture: PondScene.glowTexture())
+
     /// Seconds before a fish swims away by itself. Override for testing with the launch argument `-swapSeconds 10`.
     private func randomSwapTime() -> CGFloat {
         let override = UserDefaults.standard.double(forKey: "swapSeconds")
@@ -31,6 +40,7 @@ final class PondScene: SKScene {
         view.isMultipleTouchEnabled = true
         #endif
         buildWater()
+        setUpLighting()
         spawnFish()
     }
 
@@ -38,6 +48,79 @@ final class PondScene: SKScene {
         guard view != nil else { return }
         children.filter { $0.name == "water" }.forEach { $0.removeFromParent() }
         buildWater()
+        layOutTints()
+    }
+
+    // MARK: - Lighting
+
+    private func setUpLighting() {
+        let defaults = UserDefaults.standard
+        virtualDayLength = defaults.double(forKey: "dayMinutes") * 60
+        if virtualDayLength > 0 {
+            virtualHour = defaults.object(forKey: "startHour") != nil ? defaults.double(forKey: "startHour") : Sky.hour(of: Date())
+        }
+        // Over the water and fish, under ripples and splashes so those stay bright.
+        nightTint.zPosition = 4
+        nightTint.alpha = 0
+        addChild(nightTint)
+        // A golden glow from the side of the pond the sun is rising or setting on.
+        sunGlow.zPosition = 4.1
+        sunGlow.color = SKColor(red: 1.0, green: 0.62, blue: 0.25, alpha: 1)
+        sunGlow.colorBlendFactor = 1
+        sunGlow.blendMode = .add
+        sunGlow.alpha = 0
+        addChild(sunGlow)
+        layOutTints()
+        refreshSky(currentTime: 0, dt: 0)
+    }
+
+    private func layOutTints() {
+        nightTint.size = CGSize(width: size.width + 4, height: size.height + 4)
+        nightTint.position = CGPoint(x: size.width / 2, y: size.height / 2)
+        let diagonal = hypot(size.width, size.height)
+        sunGlow.size = CGSize(width: diagonal * 1.5, height: diagonal * 1.5)
+        positionSunGlow()
+    }
+
+    /// Centre the glow just beyond the screen edge in the sun's direction.
+    private func positionSunGlow() {
+        let reach = hypot(size.width, size.height) * 0.48
+        sunGlow.position = CGPoint(x: size.width / 2 + cos(sky.sunAzimuth) * reach,
+                                   y: size.height / 2 + sin(sky.sunAzimuth) * reach)
+    }
+
+    /// White disc fading to transparent; tinted and blended additively.
+    private static func glowTexture() -> SKTexture {
+        let side = 256
+        let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let stops: [CGFloat] = [0, 0.35, 0.7, 1]
+        let colors = stops.map { t -> CGColor in
+            let a = pow(1 - t, 1.3)
+            return CGColor(red: 1, green: 1, blue: 1, alpha: a)
+        }
+        let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: stops)!
+        let c = CGPoint(x: side / 2, y: side / 2)
+        ctx.drawRadialGradient(gradient, startCenter: c, startRadius: 0, endCenter: c, endRadius: CGFloat(side) / 2, options: [])
+        return SKTexture(cgImage: ctx.makeImage()!)
+    }
+
+    private func refreshSky(currentTime: TimeInterval, dt: CGFloat) {
+        if var hour = virtualHour {
+            hour = (hour + Double(dt) / virtualDayLength * 24).truncatingRemainder(dividingBy: 24)
+            virtualHour = hour
+            sky = Sky(hour: hour, date: Date())
+        } else if currentTime - skyRefreshed >= 1 || skyRefreshed < 0 {
+            // The real sun moves slowly; once a second is plenty.
+            skyRefreshed = currentTime
+            let now = Date()
+            sky = Sky(hour: Sky.hour(of: now), date: now)
+        } else {
+            return
+        }
+        nightTint.alpha = sky.night * (0.55 - 0.15 * sky.moonlight)
+        sunGlow.alpha = sky.warmth * 0.55
+        if sky.warmth > 0 { positionSunGlow() }
     }
 
     // MARK: - Background
@@ -211,6 +294,7 @@ final class PondScene: SKScene {
     override func update(_ currentTime: TimeInterval) {
         let dt = CGFloat(lastUpdate == 0 ? 0 : min(currentTime - lastUpdate, 1.0 / 20))
         lastUpdate = currentTime
+        refreshSky(currentTime: currentTime, dt: dt)
         guard let f = fish else {
             if !spawnPending { spawnFish() }
             return
@@ -272,5 +356,7 @@ final class PondScene: SKScene {
         f.position.y += sin(f.heading) * f.swimSpeed * dt
         f.zRotation = f.heading
         f.animate(dt: dt, turnRate: turnRate)
+        let light = sky.light
+        f.updateShadow(lightAzimuth: light.azimuth, elevation: light.elevation, strength: light.strength)
     }
 }
