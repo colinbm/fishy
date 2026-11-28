@@ -24,6 +24,12 @@ final class PondScene: SKScene {
     private let nightTint = SKSpriteNode(color: SKColor(red: 0.01, green: 0.03, blue: 0.12, alpha: 1), size: .zero)
     private let sunGlow = SKSpriteNode(texture: PondScene.glowTexture())
 
+    // For recording App Previews: `-demoPaw YES` makes an invisible paw swipe at the fish every few seconds,
+    // alternating a near miss with a catch, through the same path as a real touch.
+    private let demoPaw = UserDefaults.standard.bool(forKey: "demoPaw")
+    private var demoNext: TimeInterval = 0
+    private var demoCatchNext = false
+
     /// Seconds before a fish swims away by itself. Override for testing with the launch argument `-swapSeconds 10`.
     private func randomSwapTime() -> CGFloat {
         let override = UserDefaults.standard.double(forKey: "swapSeconds")
@@ -218,18 +224,38 @@ final class PondScene: SKScene {
 
     #if os(iOS) || os(visionOS)
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for t in touches {
-            let p = t.location(in: self)
-            ripple(at: p, strength: 0.5)
-            if let f = fish, hypot(p.x - f.position.x, p.y - f.position.y) < f.length * 0.75 {
-                catchFish(f)
-            } else if let f = fish {
-                startle(f, from: p)
-            }
+        for t in touches { touch(at: t.location(in: self)) }
+    }
+    #endif
+
+    private func touch(at p: CGPoint) {
+        ripple(at: p, strength: 0.5)
+        if let f = fish, hypot(p.x - f.position.x, p.y - f.position.y) < f.length * 0.75 {
+            catchFish(f)
+        } else if let f = fish {
+            startle(f, from: p)
         }
     }
 
-    #endif
+    /// The demo paw: once the fish has settled in, a near miss beside it, then a catch a couple of seconds later.
+    private func demoSwipe(at currentTime: TimeInterval) {
+        guard let f = fish, !f.isEntering, !f.isLeaving, fishAge > 2.5 else {
+            if demoNext < currentTime { demoNext = currentTime + 1 }
+            return
+        }
+        guard currentTime >= demoNext else { return }
+        if demoCatchNext {
+            // Lead the fish slightly, as a paw would.
+            let lead = min(f.swimSpeed, 300) * 0.05
+            touch(at: CGPoint(x: f.position.x + cos(f.heading) * lead, y: f.position.y + sin(f.heading) * lead))
+            demoNext = currentTime + 2.5
+        } else {
+            let side = f.heading + (Bool.random() ? 1 : -1) * .pi / 2
+            touch(at: CGPoint(x: f.position.x + cos(side) * f.length * 1.3, y: f.position.y + sin(side) * f.length * 1.3))
+            demoNext = currentTime + .random(in: 1.4...2.0)
+        }
+        demoCatchNext.toggle()
+    }
 
     private func catchFish(_ f: FishNode) {
         fish = nil
@@ -239,7 +265,8 @@ final class PondScene: SKScene {
             .removeFromParent(),
         ]))
         spawnPending = true
-        run(.sequence([.wait(forDuration: .random(in: 0.8...1.8)), .run { [weak self] in self?.spawnFish() }]))
+        let delay: ClosedRange<TimeInterval> = demoPaw ? 0.3...0.6 : 0.8...1.8
+        run(.sequence([.wait(forDuration: .random(in: delay)), .run { [weak self] in self?.spawnFish() }]))
     }
 
     /// A near miss makes the fish dart away from the paw.
@@ -301,6 +328,10 @@ final class PondScene: SKScene {
         }
 
         fishAge += dt
+        if demoPaw {
+            demoSwipe(at: currentTime)
+            guard fish != nil else { return }
+        }
 
         if f.isLeaving {
             let off = f.length

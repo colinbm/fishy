@@ -15,6 +15,7 @@ Found a problem or have an idea? [Open an issue](https://github.com/colinbm/fish
 - `scripts/testflight.sh` archives, signs and uploads the iOS and tvOS builds to TestFlight
   (settings in `Config/testflight.conf`; API key in the git-ignored `Config/testflight.env`).
 - `scripts/appstore.rb` fills in the App Store listing from `AppStore/metadata.json` and uploads
-  `AppStore/screenshots`.
-- `Tools/screenshots.sh` captures the screenshots on simulators; `Tools/make_icons.swift` draws the icons.
+  `AppStore/screenshots` and the App Previews in `AppStore/previews`.
+- `Tools/screenshots.sh` captures the screenshots on simulators, and `Tools/previews.sh` records the
+  App Previews (launch with `-demoPaw YES` for the invisible paw that plays on iPhone and iPad); `Tools/make_icons.swift` draws the icons.
 - Launch with `-swapSeconds 10` to make fish swap every 10 seconds instead of every 2–4 minutes.
