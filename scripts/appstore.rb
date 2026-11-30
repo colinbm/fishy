@@ -7,7 +7,9 @@
 # details, screenshots and App Previews. App information (name, subtitle, privacy policy, categories, age rating), price and
 # availability are shared by all platforms.
 #
-# A platform whose last version is still with App Review is skipped, since a new version can't be
+# An editable version that has never been released is renumbered to the project's MARKETING_VERSION, so a
+# rejected version can go back with a newer build. A platform whose last version is still with App Review
+# is skipped, since a new version can't be
 # created until that one is released or rejected. "What's New" is only sent once a platform has a
 # version on the store.
 #
@@ -94,8 +96,9 @@ end
 app = api(:get, "/v1/apps?filter[bundleId]=#{BUNDLE_ID}")["data"].first or abort "No app with bundle ID #{BUNDLE_ID}"
 app_id = app["id"]
 locale = META["locale"] || app["attributes"]["primaryLocale"]
-editable = %w[PREPARE_FOR_SUBMISSION DEVELOPER_REJECTED REJECTED METADATA_REJECTED INVALID_BINARY]
-in_review = %w[WAITING_FOR_REVIEW READY_FOR_REVIEW IN_REVIEW PENDING_DEVELOPER_RELEASE PENDING_APPLE_RELEASE
+# READY_FOR_REVIEW is a version in a submission that hasn't been sent (or came back rejected), so still editable.
+editable = %w[PREPARE_FOR_SUBMISSION READY_FOR_REVIEW DEVELOPER_REJECTED REJECTED METADATA_REJECTED INVALID_BINARY]
+in_review = %w[WAITING_FOR_REVIEW IN_REVIEW PENDING_DEVELOPER_RELEASE PENDING_APPLE_RELEASE
                PROCESSING_FOR_APP_STORE ACCEPTED WAITING_FOR_EXPORT_COMPLIANCE]
 released = %w[READY_FOR_SALE READY_FOR_DISTRIBUTION REPLACED_WITH_NEW_VERSION REMOVED_FROM_SALE
               DEVELOPER_REMOVED_FROM_SALE]
@@ -196,8 +199,13 @@ META["platforms"].each do |platform, settings|
   version_id = version["id"]
   puts "Version #{version["attributes"]["versionString"]} (#{version["attributes"]["appStoreState"]})"
 
-  # Version: copyright and build.
-  patch("appStoreVersions", version_id, { copyright: META["copyright"] })
+  # Version: number, copyright and build. The number must match the build's before the build can be attached.
+  version_attributes = { copyright: META["copyright"] }
+  if version["attributes"]["versionString"] != version_string
+    version_attributes[:versionString] = version_string
+    puts "Renumbered #{version["attributes"]["versionString"]} to #{version_string}"
+  end
+  patch("appStoreVersions", version_id, version_attributes)
   build = api(:get, "/v1/builds?filter[app]=#{app_id}&filter[preReleaseVersion.platform]=#{platform}" \
                     "&filter[processingState]=VALID&sort=-uploadedDate&limit=1")["data"].first
   if build
