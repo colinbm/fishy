@@ -21,7 +21,7 @@
 #
 # Uses the same App Store Connect API key as scripts/testflight.sh (Config/testflight.env).
 #
-# Usage: scripts/appstore.rb [--no-screenshots] [--no-previews]
+# Usage: scripts/appstore.rb [--no-screenshots] [--no-previews] [--platform IOS|TV_OS]
 require "base64"
 require "digest"
 require "json"
@@ -175,7 +175,11 @@ contact = { contactFirstName: "REVIEW_FIRST_NAME", contactLastName: "REVIEW_LAST
             contactEmail: "REVIEW_EMAIL", contactPhone: "REVIEW_PHONE" }
           .transform_values { |key| env[key].to_s.strip }.reject { |_, value| value.empty? }
 
+only = ARGV.include?("--platform") ? ARGV[ARGV.index("--platform") + 1] : nil
+abort "Unknown platform #{only}: use #{META["platforms"].keys.join(" or ")}" if only && !META["platforms"].key?(only)
+
 META["platforms"].each do |platform, settings|
+  next if only && platform != only
   puts "== #{platform}"
   versions = api(:get, "/v1/apps/#{app_id}/appStoreVersions?filter[platform]=#{platform}")["data"]
   version = versions.find { |v| editable.include?(v["attributes"]["appStoreState"]) }
